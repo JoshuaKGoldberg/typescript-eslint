@@ -23,20 +23,16 @@ Per [Users > Releases > Major Releases](../users/Releases.mdx#major-releases), w
      - `/v8/i`
      - `/todo.*v?8/i`
 1. Create an issue to raise the minimum versions of dependencies [example: [Enhancement: Raise minimum versions of dependencies for v8](https://github.com/typescript-eslint/typescript-eslint/issues/8929)]
-1. Create two new branches off `main` in the project repository (not a personal fork):
-   - `v${major}`
-   - `v${major}-canary-auto-release`
-1. Raise a PR from `v${major}-canary-auto-release` to `main` modifying [`ci.yml` workflow](https://github.com/typescript-eslint/typescript-eslint/blob/main/.github/workflows/ci.yml) and README.md [example: [chore: add auto-canary release for v6](https://github.com/typescript-eslint/typescript-eslint/pull/5883)]:
-   - `ci.yml`:
-     - Under `push:` > `branches:` at the beginning of the file, add a `- v${major}` list item.
-     - Add a `publish_canary_version_v${major}` step the same as `publish_canary_version` except:
-       - Change the `if` condition's branch check to: `if: github.ref == 'refs/heads/v${major}'`.
-       - Its publish command should be `npx nx release publish --tag rc-v${major} --verbose`.
-   - `README.md`:
-     - Add a link to a `v${major}--typescript-eslint.netlify.app` preview deploy environment on Netlify that you create for the branch.
-   - `docusaurus.config.mts`: updating the `supportedMajorVersion` variable
-   - Merge this into `main` once reviewed and rebase the `v${major}` branch.
-1. Configure the https://github.com/ldez/gha-mjolnir action to auto-close issues when PRs are merged to the `v${major}` branch (GitHub doesn't by default): see [`close-v8-issues.yml`](https://github.com/auvred/typescript-eslint/blob/b77e94dbd8ac7fd59c92527e13d241d6b26908b1/.github/workflows/close-v8-issues.yml) for reference
+1. Create a `v${major}` branch off `main` in the project repository (not a personal fork), and make sure the repository's rulesets protect it.
+   - Pushes to it will publish to npm.
+1. Add a branch deploy for `v${major}` on Netlify, which will be available at `v${major}--typescript-eslint.netlify.app`.
+1. Send a PR to `main` that replaces the previous major version's branch, if there is one, with `v${major}` in:
+   - [`ci.yml`](https://github.com/typescript-eslint/typescript-eslint/blob/main/.github/workflows/ci.yml), under `push:` > `branches:`, to run CI on the branch.
+   - [`release.yml`](https://github.com/typescript-eslint/typescript-eslint/blob/main/.github/workflows/release.yml), under `workflow_run:` > `branches:`, to publish a prerelease to the `rc-v${major}` tag on npm whenever CI passes on the branch's latest commit.
+   - [`close-major-issues.yml`](https://github.com/typescript-eslint/typescript-eslint/blob/main/.github/workflows/close-major-issues.yml), under `pull_request_target:` > `branches:`, to close issues when their PRs are merged into the branch. GitHub only does that for the default branch.
+   - `README.md`, as a link to the Netlify branch deploy.
+1. Once that PR is merged, merge `main` into the `v${major}` branch, and keep doing so regularly. Prereleases run the `release.yml` from the `v${major}` branch.
+   - Use a merge commit, not a squash, so that the branch can later merge cleanly back into `main`. The rulesets only allow squash merges through PRs, so an admin needs to push it directly.
 
 #### 1a. Shared Config Changes
 
@@ -93,7 +89,7 @@ These should only be done for feedback that consistently comes up in community t
 1. Write a blog post announcing the new release [example: [Docs: Release blog post for v6](https://github.com/typescript-eslint/typescript-eslint/issues/7153)], and land it in the `v${major}` branch.
 1. Let the release wait for **at least 1 week** to allow time for early adopters to help test it and discuss the changes.
    - Promote it on social media to get some additional attention.
-1. Once discussions have settled, traditional merge commit the PR on top of `main` by temporarily enabling that merge setting for the repo.
+1. Once discussions have settled, traditional merge commit the PR on top of `main` by temporarily enabling that merge setting for the repo and its rulesets.
 
 :::note
 _Non_-breaking changes can be merged to `main` or the major branch.
@@ -108,6 +104,7 @@ They don't need any special treatment.
 1. Update Netlify deploys for old sites:
    1. Update the `CURRENT_MAJOR_VERSION` environment variable to the new major version integer, such as `9`
    2. Re-deploy the `v${major}` branches listed in [Users > Releases > Old Release Documentation](../users/Releases.mdx#old-release-documentation)
+1. Send a PR to `main` removing `v${major}` from `ci.yml`, `release.yml`, and `README.md`, so that later pushes to the branch don't publish prereleases.
 1. Finally, post the release on social media with a link to the GitHub release. Make sure you include additional information about the highlights of the release!
 
 ## Out-of-Band Releases
@@ -119,5 +116,5 @@ If that happens:
 1. Post in a private maintenance Discord channel that you're working on it
 1. Send a pull request resolving the issue(s)
 1. Waiting up to a day (as reasonable) for approval before merging the PR
-1. Trigger the private release workflow to cause a new release
+1. Manually run the [`release.yml` workflow](https://github.com/typescript-eslint/typescript-eslint/actions/workflows/release.yml) with the `stable` release type and _Perform a dry run_ unchecked
 1. Post back in those same issue(s) with a link to the newly released version(s)

@@ -19,6 +19,8 @@
 <p align="center">
 <small>
   See <strong><a href="https://main--typescript-eslint.netlify.app">main--typescript-eslint.netlify.app</a></strong> for documentation on the latest <a href="https://main--typescript-eslint.netlify.app/users/versioning">canary release</a>.
+  <br />
+  See <strong><a href="https://v9--typescript-eslint.netlify.app">v9--typescript-eslint.netlify.app</a></strong> for documentation on the upcoming v9 release.
 </small>
 </p>
 <p align="center">

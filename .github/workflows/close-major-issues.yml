@@ -1,0 +1,25 @@
+name: Close Issues Fixed in Major Version Branches
+
+on:
+  # WARNING: Using pull_request_target here because we need write permissions to close issues from fork PRs.
+  #
+  # NEVER EVER execute any code from the fork (including checkout, install, scripts, etc.)
+  pull_request_target: # zizmor: ignore[dangerous-triggers] See warning above.
+    types: [closed]
+    branches: [v9]
+
+permissions: {}
+
+jobs:
+  close_issues:
+    name: Close the linked issues
+    # GitHub only closes linked issues for pull requests merged into the default branch
+    if: github.repository == 'typescript-eslint/typescript-eslint' && github.event.pull_request.merged
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Close issues fixed by the pull request
+        uses: ldez/gha-mjolnir@2b6cbdc86ddbe6e54b4f8056f7d6e60825313336 # v1.5.1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,11 +1,11 @@
 name: Release
 
 on:
-  # Triggered by completed CI runs (we check for successful status in the validate job) on main branch for canary releases
+  # Triggered by completed CI runs (we check for successful status in the validate job) on main for canary releases and on major version branches for their prereleases
   workflow_run: # zizmor: ignore[dangerous-triggers] Safe - actor is validated against a whitelist.
     workflows: ['CI']
     types: [completed]
-    branches: [main]
+    branches: [main, v9]
 
   schedule:
     # Github actions do not currently support specifying a timezone.
@@ -27,6 +27,10 @@ on:
         description: 'Override major version for canary releases'
         required: false
         type: string
+      expected_sha:
+        description: 'Commit that passed CI, set by automated major version prereleases'
+        required: false
+        type: string
       dry_run:
         description: 'Perform a dry run'
         required: true
@@ -43,9 +47,10 @@ on:
         type: boolean
         default: false
 
-# Ensure only one release workflow runs at a time
+# Ensure only one release workflow runs at a time per branch, so major version prereleases can't displace a pending release from main.
+# Stable releases always check out main. CI runs on other branches only dispatch another run, so they don't need to wait.
 concurrency:
-  group: release
+  group: release-${{ inputs.release_type == 'stable' && 'main' || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch != 'main' && github.run_id) || github.ref_name }}
   cancel-in-progress: false
 
 env:
@@ -56,12 +61,29 @@ permissions:
   contents: read
 
 jobs:
+  # workflow_run always runs on main, so major version prereleases are dispatched onto their own branch for npm provenance to reference the right commit
+  dispatch_major_prerelease:
+    name: Dispatch Major Version Prerelease
+    runs-on: ubuntu-latest
+    # Pull requests from forks can have the same head branch name, so only pushes are allowed
+    if: github.repository == 'typescript-eslint/typescript-eslint' && github.event_name == 'workflow_run' && github.event.workflow_run.head_branch != 'main' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
+    permissions:
+      actions: write # Required to dispatch this workflow
+    steps:
+      - name: Dispatch the canary release
+        run: gh workflow run release.yml --ref "$BRANCH" -f release_type=canary -f override_major_version="${BRANCH#v}" -f expected_sha="$HEAD_SHA" -f dry_run=false
+        env:
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+
   # Validation job to ensure secure inputs and determine release type
   validate:
     name: Validate Release Parameters
     runs-on: ubuntu-latest
     # Only run on the official repository to avoid wasted compute and unnecessary errors on forks (also an initial albeit weak first layer of protection against unauthorized releases)
-    if: github.repository == 'typescript-eslint/typescript-eslint'
+    if: github.repository == 'typescript-eslint/typescript-eslint' && (github.event_name != 'workflow_run' || github.event.workflow_run.head_branch == 'main')
     outputs:
       should_release: ${{ steps.validate.outputs.should_release }}
       release_type: ${{ steps.validate.outputs.release_type }}
@@ -78,6 +100,7 @@ jobs:
           # Ensure user input is treated as data by passing them as environment variables
           INPUT_RELEASE_TYPE: ${{ inputs.release_type }}
           INPUT_OVERRIDE_MAJOR: ${{ inputs.override_major_version }}
+          INPUT_EXPECTED_SHA: ${{ inputs.expected_sha }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
           INPUT_FORCE_RELEASE: ${{ inputs.force_release_without_changes }}
           INPUT_FIRST_RELEASE: ${{ inputs.first_release }}
@@ -113,7 +136,8 @@ jobs:
             exit 1
           fi
 
-          # Security: For manual triggers, only allow core maintainers to run releases
+          # Security: For manual triggers, only allow core maintainers to run releases.
+          # dispatch_major_prerelease may also release a major version branch's own prereleases.
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
             ALLOWED_ACTORS=("JamesHenry" "bradzacher" "JoshuaKGoldberg")
             IS_ALLOWED="false"
@@ -124,6 +148,14 @@ jobs:
                 break
               fi
             done
+
+            if [[ "$ACTOR" == "github-actions[bot]" && "$RELEASE_TYPE" == "canary" && -n "$INPUT_OVERRIDE_MAJOR" && "$GITHUB_REF" == "refs/heads/v$INPUT_OVERRIDE_MAJOR" ]]; then
+              if [[ "$INPUT_EXPECTED_SHA" != "$GITHUB_SHA" ]]; then
+                echo "::error::The branch is at $GITHUB_SHA, but CI passed on '$INPUT_EXPECTED_SHA'. The newer commit is released once its own CI passes."
+                exit 1
+              fi
+              IS_ALLOWED="true"
+            fi
 
             if [[ "$IS_ALLOWED" != "true" ]]; then
               echo "::error::User '$ACTOR' is not authorized to trigger manual releases."
@@ -220,8 +252,9 @@ jobs:
           OVERRIDE_MAJOR_VERSION: ${{ needs.validate.outputs.override_major_version }}
 
       - name: Publish canary packages
-        run: pnpm exec nx release publish --tag canary --verbose --dry-run="$DRY_RUN" --first-release="$FIRST_RELEASE"
+        run: pnpm exec nx release publish --tag "$DIST_TAG" --verbose --dry-run="$DRY_RUN" --first-release="$FIRST_RELEASE"
         env:
+          DIST_TAG: ${{ needs.validate.outputs.override_major_version && format('rc-v{0}', needs.validate.outputs.override_major_version) || 'canary' }}
           DRY_RUN: ${{ needs.validate.outputs.dry_run }}
           FIRST_RELEASE: ${{ needs.validate.outputs.first_release }}
           # Enable npm provenance

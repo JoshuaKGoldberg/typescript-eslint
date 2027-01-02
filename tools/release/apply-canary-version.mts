@@ -43,7 +43,7 @@ let nextCanaryVersion: string | null;
 if (overrideMajorVersion) {
   nextCanaryVersion = currentCanaryVersion
     ? semver.inc(currentCanaryVersion, 'prerelease', undefined, preid)
-    : semver.inc(currentLatestVersion, 'premajor', undefined, preid);
+    : `${overrideMajorVersion}.0.0-${preid}.0`;
 } else {
   if (!currentCanaryVersion) {
     throw new Error(
